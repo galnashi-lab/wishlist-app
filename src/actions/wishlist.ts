@@ -4,7 +4,8 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { product, productURL } from "@/lib/product";
+import { itemDetails } from "@/lib/itemDetails";
+import { product } from "@/lib/product";
 import { check } from "@/lib/watch";
 import { Category } from "@prisma/client";
 
@@ -173,19 +174,8 @@ export async function addItem(wishlistId: string, formData: FormData) {
   });
   if (!wishlist) throw new Error("Wishlist not found");
 
-  const name = formData.get("name") as string;
-  const sourceUrl = formData.get("sourceUrl") as string;
-  const price = formData.get("price")
-    ? parseFloat(formData.get("price") as string)
-    : null;
-  const currency =
-    (formData.get("currency") as string)?.trim().toUpperCase() || null;
-  const imageUrlInput = formData.get("imageUrl") as string;
+  const details = await itemDetails(formData, true);
   const category = (formData.get("category") as Category) || "NICE_TO_HAVE";
-
-  if (!name?.trim()) throw new Error("Item name is required");
-
-  const imageUrl = imageUrlInput?.trim() || null;
   const maxRankItem = await prisma.item.findFirst({
     where: { wishlistId, category },
     orderBy: { rank: "desc" },
@@ -193,11 +183,7 @@ export async function addItem(wishlistId: string, formData: FormData) {
 
   await prisma.item.create({
     data: {
-      name: name.trim(),
-      sourceUrl: sourceUrl?.trim() ? productURL(sourceUrl.trim()).href : null,
-      price,
-      currency: price !== null ? currency : null,
-      imageUrl,
+      ...details,
       category,
       rank: (maxRankItem?.rank ?? -1) + 1,
       wishlistId,
@@ -214,29 +200,14 @@ export async function updateItem(
 ) {
   await access(wishlistId);
 
-  const name = formData.get("name") as string;
-  const sourceUrl = formData.get("sourceUrl") as string;
-  const price = formData.get("price")
-    ? parseFloat(formData.get("price") as string)
-    : null;
-  const currency =
-    (formData.get("currency") as string)?.trim().toUpperCase() || null;
-  const imageUrlInput = formData.get("imageUrl") as string;
+  const details = await itemDetails(formData, false);
   const category = formData.get("category") as Category;
-
-  if (!name?.trim()) throw new Error("Item name is required");
-
-  const imageUrl = imageUrlInput?.trim() || null;
   await prisma.item.update({
     where: { id: itemId, wishlistId },
     data: {
       checkedAt: null,
       previousPrice: null,
-      name: name.trim(),
-      sourceUrl: sourceUrl?.trim() ? productURL(sourceUrl.trim()).href : null,
-      price,
-      currency: price !== null ? currency : null,
-      imageUrl,
+      ...details,
       category,
     },
   });

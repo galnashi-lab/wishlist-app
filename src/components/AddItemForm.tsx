@@ -6,7 +6,17 @@ import { addItem, fetchUrlMetadata } from "@/actions/wishlist";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 
-const CURRENCIES = ["USD", "EUR", "GBP", "ILS", "JPY", "CAD", "AUD", "CHF", "CNY"];
+const CURRENCIES = [
+  "USD",
+  "EUR",
+  "GBP",
+  "ILS",
+  "JPY",
+  "CAD",
+  "AUD",
+  "CHF",
+  "CNY",
+];
 
 export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
   const [open, setOpen] = useState(false);
@@ -18,30 +28,44 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
   const [currency, setCurrency] = useState("USD");
   const [name, setName] = useState("");
   const formRef = useRef<HTMLFormElement>(null);
+  const autoName = useRef("");
   const fetchTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const router = useRouter();
 
   // Auto-fetch when a valid URL is entered (debounced 800ms)
   useEffect(() => {
     if (fetchTimer.current) clearTimeout(fetchTimer.current);
-    if (!sourceUrl.startsWith("http")) return;
+    let active = true;
+    if (!sourceUrl.startsWith("https://") || pending) return;
     fetchTimer.current = setTimeout(async () => {
       setFetching(true);
       try {
         const meta = await fetchUrlMetadata(sourceUrl);
+        if (!active) return;
         if (meta.image) setImageUrl(meta.image);
         if (meta.price && meta.currency) setPrice(String(meta.price));
         if (meta.currency) setCurrency(meta.currency);
-        if (meta.title) setName(meta.title.slice(0, 100));
+        if (meta.title) {
+          const title = meta.title;
+          setName((current) => (current.trim() ? current : title));
+          autoName.current = title;
+        }
       } finally {
-        setFetching(false);
+        if (active) setFetching(false);
       }
     }, 800);
-    return () => { if (fetchTimer.current) clearTimeout(fetchTimer.current); };
-  }, [sourceUrl]);
+    return () => {
+      active = false;
+      if (fetchTimer.current) clearTimeout(fetchTimer.current);
+    };
+  }, [sourceUrl, pending]);
 
   function reset() {
-    setSourceUrl(""); setImageUrl(""); setPrice(""); setCurrency("USD"); setName("");
+    setSourceUrl("");
+    setImageUrl("");
+    setPrice("");
+    setCurrency("USD");
+    setName("");
     formRef.current?.reset();
   }
 
@@ -58,22 +82,38 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
     <div className="bg-white rounded-xl shadow p-4">
       <div className="flex items-center justify-between">
         <h2 className="font-semibold text-gray-700">Add a new item</h2>
-        <Button size="sm" variant="ghost" onClick={() => { setOpen(!open); if (open) reset(); }}>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => {
+            setOpen(!open);
+            if (open) reset();
+          }}
+        >
           {open ? "Cancel" : "+ Add Item"}
         </Button>
       </div>
 
       {open && (
-        <form ref={formRef} action={handleSubmit} className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <form
+          ref={formRef}
+          action={handleSubmit}
+          className="mt-4 grid grid-cols-1 sm:grid-cols-2 gap-3"
+        >
           {/* Source URL — triggers auto-fill */}
           <div className="sm:col-span-2 relative">
             <Input
               name="sourceUrl"
-              pattern="https://.*" title="Use an HTTPS link"
+              pattern="https://.*"
+              title="Use an HTTPS link"
               placeholder="Paste product URL to auto-fill details…"
               type="url"
               value={sourceUrl}
-              onChange={(e) => setSourceUrl(e.target.value)}
+              onChange={(e) => {
+                if (name === autoName.current) setName("");
+                setFetching(false);
+                setSourceUrl(e.target.value);
+              }}
             />
             {fetching && (
               <span className="absolute right-3 top-2 text-xs text-indigo-400 animate-pulse">
@@ -84,10 +124,14 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
 
           <Input
             name="name"
-            placeholder="Product name *"
-            required
+            placeholder="Name (optional with a link)"
+            required={!sourceUrl.trim()}
+            pattern=".*\S.*"
             value={name}
-            onChange={(e) => setName(e.target.value)}
+            onChange={(e) => {
+              autoName.current = "";
+              setName(e.target.value);
+            }}
           />
 
           <div className="flex gap-2">
@@ -107,7 +151,11 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
               onChange={(e) => setCurrency(e.target.value)}
               className="w-24 border border-gray-200 rounded-md px-2 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300"
             >
-              {Array.from(new Set([...CURRENCIES,currency])).map((c) => <option key={c} value={c}>{c}</option>)}
+              {Array.from(new Set([...CURRENCIES, currency])).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -133,8 +181,16 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
             </select>
           </div>
 
-          <Button type="submit" disabled={pending || fetching} className="sm:col-span-2">
-            {pending ? "Adding…" : fetching ? "Fetching page data…" : "Add Item"}
+          <Button
+            type="submit"
+            disabled={pending || fetching}
+            className="sm:col-span-2"
+          >
+            {pending
+              ? "Adding…"
+              : fetching
+                ? "Fetching page data…"
+                : "Add Item"}
           </Button>
         </form>
       )}

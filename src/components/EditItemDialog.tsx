@@ -13,7 +13,17 @@ import {
 } from "@/components/ui/dialog";
 import { Category } from "@prisma/client";
 
-const CURRENCIES = ["USD", "EUR", "GBP", "ILS", "JPY", "CAD", "AUD", "CHF", "CNY"];
+const CURRENCIES = [
+  "USD",
+  "EUR",
+  "GBP",
+  "ILS",
+  "JPY",
+  "CAD",
+  "AUD",
+  "CHF",
+  "CNY",
+];
 
 type Item = {
   id: string;
@@ -39,8 +49,11 @@ export default function EditItemDialog({
   const [pending, setPending] = useState(false);
   const router = useRouter();
   const [imageUrl, setImageUrl] = useState(item.imageUrl ?? "");
-  const [price, setPrice] = useState(item.price != null ? String(item.price) : "");
+  const [price, setPrice] = useState(
+    item.price != null ? String(item.price) : "",
+  );
   const [currency, setCurrency] = useState(item.currency ?? "USD");
+  const [sourceUrl, setSourceUrl] = useState(item.sourceUrl ?? "");
   const [name, setName] = useState(item.name);
 
   async function handleSubmit(formData: FormData) {
@@ -52,7 +65,12 @@ export default function EditItemDialog({
   }
 
   return (
-    <Dialog open={open} onOpenChange={(o) => { if (!o) onClose(); }}>
+    <Dialog
+      open={open}
+      onOpenChange={(o) => {
+        if (!o) onClose();
+      }}
+    >
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle>Edit item</DialogTitle>
@@ -60,17 +78,20 @@ export default function EditItemDialog({
         <form action={handleSubmit} className="flex flex-col gap-3 mt-2">
           <Input
             name="name"
-            placeholder="Product name *"
-            required
+            placeholder="Name (optional with a link)"
+            required={!sourceUrl.trim()}
+            pattern=".*\S.*"
             value={name}
             onChange={(e) => setName(e.target.value)}
           />
           <Input
             name="sourceUrl"
-              pattern="https://.*" title="Use an HTTPS link"
+            pattern="https://.*"
+            title="Use an HTTPS link"
             placeholder="Source URL"
             type="url"
-            defaultValue={item.sourceUrl ?? ""}
+            value={sourceUrl}
+            onChange={(e) => setSourceUrl(e.target.value)}
           />
           <div className="flex gap-2">
             <Input
@@ -89,8 +110,10 @@ export default function EditItemDialog({
               onChange={(e) => setCurrency(e.target.value)}
               className="w-24 border border-gray-200 rounded-md px-2 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300"
             >
-              {Array.from(new Set([...CURRENCIES,currency])).map((c) => (
-                <option key={c} value={c}>{c}</option>
+              {Array.from(new Set([...CURRENCIES, currency])).map((c) => (
+                <option key={c} value={c}>
+                  {c}
+                </option>
               ))}
             </select>
           </div>
@@ -111,7 +134,12 @@ export default function EditItemDialog({
             <option value="DREAM_ITEM">💭 Dream Item</option>
           </select>
           <div className="flex gap-2 mt-1">
-            <Button type="button" variant="outline" onClick={onClose} className="flex-1">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={onClose}
+              className="flex-1"
+            >
               Cancel
             </Button>
             <Button type="submit" disabled={pending} className="flex-1">
