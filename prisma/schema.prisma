@@ -133,5 +133,8 @@ model TelegramDraft {
   expiresAt      DateTime
   savedAt        DateTime?
 
+  namePromptId Int?
+
+  @@unique([chatId, namePromptId])
   @@index([expiresAt])
 }

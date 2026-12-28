@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import type { TelegramDraft } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { product, productURL } from "@/lib/product";
 import { send, telegramRequest } from "@/lib/telegram";
@@ -31,6 +32,7 @@ async function wishlistButtons(ownerId: string, draftId: string, page: number) {
       callback_data: `page:${draftId}:${page + 1}`,
     });
   if (navigation.length) rows.push(navigation);
+  rows.push([{ text: "+ New wishlist", callback_data: `new:${draftId}` }]);
   return { inline_keyboard: rows };
 }
 
@@ -73,10 +75,11 @@ async function chooseWishlist(callback: Callback) {
   if (message?.chat.type !== "private" || message.chat.id !== callback.from.id)
     return;
   const match = callback.data?.match(
-    /^(save|page):([a-z0-9]{1,28}):([a-z0-9]{1,28})$/,
+    /^(?:(save|page):([a-z0-9]{1,28}):([a-z0-9]{1,28})|new:([a-z0-9]{1,28}))$/,
   );
   if (!match) return;
-  const [, action, draftId, target] = match;
+  const [, action, existingDraftId, target, newDraftId] = match;
+  const draftId = existingDraftId ?? newDraftId;
   const chatId = String(message.chat.id);
   const answer = (text?: string) =>
     telegramRequest("answerCallbackQuery", {
@@ -109,6 +112,29 @@ async function chooseWishlist(callback: Callback) {
     return;
   }
 
+  if (newDraftId) {
+    await answer();
+    const prompt = await send(
+      chatId,
+      "Reply with a name for the new wishlist.",
+      {
+        reply_markup: {
+          force_reply: true,
+          input_field_placeholder: "Wishlist name",
+        },
+        reply_parameters: {
+          message_id: message.message_id,
+          allow_sending_without_reply: true,
+        },
+      },
+    );
+    await prisma.telegramDraft.updateMany({
+      where: { id: draft.id, chatId, savedAt: null },
+      data: { namePromptId: prompt.message_id },
+    });
+    return;
+  }
+
   const ownerId = draft.chat.ownerId;
   if (action === "page") {
     const page = Number(target);
@@ -132,27 +158,48 @@ async function chooseWishlist(callback: Callback) {
   }
   await answer("Adding item…");
 
+  const confirmation = await saveDraft(draft, { list });
+  if (confirmation)
+    await edit(confirmation).catch(() => send(chatId, confirmation));
+}
+
+async function saveDraft(
+  draft: TelegramDraft,
+  destination:
+    | { list: { id: string; name: string } }
+    | { ownerId: string; name: string; promptId: number },
+) {
+  const existing = "list" in destination;
   const meta = await product(draft.sourceUrl);
   const name = meta.title || new URL(draft.sourceUrl).hostname.slice(0, 180);
   const price = meta.currency ? meta.price : null;
-  const saved = await prisma.$transaction(async (tx) => {
+  const savedList = await prisma.$transaction(async (tx) => {
     // Claim the original message and save its item together. Retries and rapid taps
     // cannot save the same message twice, even when different lists are selected.
     const claimed = await tx.telegramDraft.updateMany({
       where: {
         id: draft.id,
-        chatId,
+        chatId: draft.chatId,
+        namePromptId: existing ? undefined : destination.promptId,
         savedAt: null,
         expiresAt: { gt: new Date() },
       },
       data: { savedAt: new Date() },
     });
-    if (!claimed.count) return false;
-    const last = await tx.item.findFirst({
-      where: { wishlistId: list.id, category: "NICE_TO_HAVE" },
-      orderBy: { rank: "desc" },
-      select: { rank: true },
-    });
+    if (!claimed.count) return null;
+    const list = existing
+      ? destination.list
+      : await tx.wishlist.create({
+          data: { ownerId: destination.ownerId, name: destination.name },
+          select: { id: true, name: true },
+        });
+    const last = existing
+      ? await tx.item.findFirst({
+          where: { wishlistId: list.id, category: "NICE_TO_HAVE" },
+          orderBy: { rank: "desc" },
+          select: { rank: true },
+        })
+      : null;
     await tx.item.create({
       data: {
         wishlistId: list.id,
@@ -166,17 +213,16 @@ async function chooseWishlist(callback: Callback) {
         rank: (last?.rank ?? -1) + 1,
       },
     });
-    return true;
+    return list;
   });
-  if (!saved) return;
-  const confirmation = [
-    `Saved to ${list.name}`,
+  if (!savedList) return null;
+  return [
+    `Saved to ${savedList.name}`,
     name,
     price === null
       ? "Price unavailable. You can edit it in WishRank."
       : `${meta.currency} ${price}`,
   ].join("\n");
-  await edit(confirmation).catch(() => send(chatId, confirmation));
 }
 
 export async function POST(req: Request) {
@@ -206,6 +252,33 @@ export async function POST(req: Request) {
       "Open any wishlist you own in WishRank and select Connect Telegram.",
     );
     return ok;
+  }
+
+  const promptId = message.reply_to_message?.message_id;
+  if (Number.isSafeInteger(promptId)) {
+    const draft = await prisma.telegramDraft.findUnique({
+      where: { chatId_namePromptId: { chatId, namePromptId: promptId } },
+    });
+    if (draft) {
+      if (draft.savedAt) {
+        await send(chatId, "This item has already been saved.");
+      } else if (draft.expiresAt <= new Date()) {
+        await send(chatId, "This choice expired. Send the product link again.");
+      } else if (!text || text.length > 191 || !message.text) {
+        await send(
+          chatId,
+          "Reply to the name prompt with a wishlist name (1–191 characters).",
+        );
+      } else {
+        const confirmation = await saveDraft(draft, {
+          ownerId: chat.ownerId,
+          name: text,
+          promptId,
+        });
+        if (confirmation) await send(chatId, confirmation);
+      }
+      return ok;
+    }
   }
 
   const raw = text.match(/https:\/\/[^\s<>]+/i)?.[0];
@@ -240,13 +313,6 @@ export async function POST(req: Request) {
     return ok;
 
   const replyMarkup = await wishlistButtons(chat.ownerId, draft.id, 0);
-  if (!replyMarkup.inline_keyboard.length) {
-    await send(
-      chatId,
-      "Create a wishlist in WishRank, then send your link again.",
-    );
-    return ok;
-  }
   await send(chatId, choicePrompt, {
     reply_markup: replyMarkup,
     reply_parameters: {
