@@ -9,8 +9,9 @@
     "lint": "eslint",
     "daily": "tsx scripts/daily.ts",
     "postinstall": "prisma generate",
-    "test": "tsx --test scripts/watch.test.ts",
-    "webhook": "node scripts/webhook.mjs"
+    "test": "tsx --test scripts/*.test.ts",
+    "webhook": "tsx scripts/webhook.ts",
+    "prestart": "tsx scripts/webhook.ts --optional"
   },
   "dependencies": {
     "@auth/prisma-adapter": "2.11.2",

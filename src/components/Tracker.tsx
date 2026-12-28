@@ -30,6 +30,12 @@ export default function Tracker({
     window.addEventListener("focus", refresh);
     return () => window.removeEventListener("focus", refresh);
   }, [router]);
+  useEffect(() => {
+    if (link.startsWith("https") && !linked) {
+      const timer = setTimeout(() => setLink(""), 600000);
+      return () => clearTimeout(timer);
+    }
+  }, [link, linked]);
   const selected = items.find((i) => i.id === editing);
   return (
     <section className="space-y-5">
@@ -53,7 +59,7 @@ export default function Tracker({
               rel="noreferrer"
               href={link}
             >
-              Open Telegram → Start (10 min)
+              Open Telegram and tap Start (10 min)
             </a>
           ) : (
             <button
@@ -63,15 +69,23 @@ export default function Tracker({
                 start(async () => {
                   setLink(
                     (await connect(id, linked)) ??
-                      (linked ? "" : "Bot setup required"),
+                      (linked
+                        ? ""
+                        : "Telegram unavailable. Try connecting again."),
                   );
                 })
               }
             >
-              {linked ? "Disconnect" : "Connect Telegram"}
+              {busy
+                ? "Please wait…"
+                : linked
+                  ? "Disconnect"
+                  : "Connect Telegram"}
             </button>
           )}
-          {link === "Bot setup required" && <small>{link}</small>}
+          {link === "Telegram unavailable. Try connecting again." && (
+            <small>{link}</small>
+          )}
         </div>
       )}
       <div className="flex items-center justify-between">

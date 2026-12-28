@@ -2,7 +2,7 @@ import { prisma } from "./prisma";
 import { product } from "./product";
 import type { Item } from "@prisma/client";
 export async function send(chat_id: string, text: string) {
-  const token = process.env.TELEGRAM_BOT_TOKEN;
+  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
   if (!token) throw Error("Missing bot token");
   const r = await fetch(
     "https://api.telegram.org/bot" + token + "/sendMessage",
