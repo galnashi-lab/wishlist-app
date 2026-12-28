@@ -5,14 +5,17 @@ async function daily() {
     where: { isPurchased: false, sourceUrl: { not: null } },
     include: { wishlist: { select: { chatId: true } } },
   });
+  const results: Record<string, number> = {};
   for (const item of items) {
     try {
-      await check(item, item.wishlist.chatId);
+      const status = await check(item, item.wishlist.chatId);
+      results[status] = (results[status] ?? 0) + 1;
     } catch {
       console.error("Check failed", item.id);
       process.exitCode = 1;
     }
   }
+  console.log("Daily price checks:", JSON.stringify(results));
   for (const alert of await prisma.alert.findMany({
     orderBy: { createdAt: "asc" },
     include: { item: { select: { wishlist: { select: { chatId: true } } } } },

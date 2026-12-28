@@ -19,6 +19,12 @@ export function productURL(raw: string) {
 export function publicIP(address: string) {
   return ip.process(address).range() === "unicast";
 }
+class PageError extends Error {
+  constructor(readonly status?: number) {
+    super("Product page unavailable");
+  }
+}
+
 async function page(
   url: URL,
   signal: AbortSignal,
@@ -59,7 +65,7 @@ async function page(
             res.statusCode !== 200 ||
             !res.headers["content-type"]?.includes("html")
           )
-            throw Error("Unavailable");
+            throw new PageError(res.statusCode);
           let html = "";
           res.setEncoding("utf8");
           res.on("data", (chunk) => {
@@ -82,7 +88,7 @@ function amount(value: unknown) {
     : null;
 }
 function currencyCode(value: unknown) {
-  const code = String(value).toUpperCase();
+  const code = String(value).trim().toUpperCase();
   return /^[A-Z]{3}$/.test(code) ? code : null;
 }
 export function extract(html: string, url: URL) {
@@ -96,6 +102,23 @@ export function extract(html: string, url: URL) {
   let image = meta("og:image") || "";
   let price = amount(meta("product:price:amount"));
   let currency = currencyCode(meta("product:price:currency"));
+  if (price === null || !currency) {
+    const offer = $('[itemprop~="offers"]').filter(
+      (_, node) => $(node).attr("itemtype")?.endsWith("/Offer") === true,
+    );
+    if (offer.length === 1) {
+      const value = (name: string) => {
+        const node = offer.find(`[itemprop~="${name}"]`).first();
+        return node.attr("content") ?? node.attr("value") ?? node.text();
+      };
+      const offerPrice = amount(value("price"));
+      const offerCurrency = currencyCode(value("priceCurrency"));
+      if (offerPrice !== null && offerCurrency) {
+        price = offerPrice;
+        currency = offerCurrency;
+      }
+    }
+  }
   const products = [];
   for (const script of $('script[type="application/ld+json"]').toArray()) {
     try {
@@ -134,11 +157,11 @@ export function extract(html: string, url: URL) {
 }
 export async function product(raw: string) {
   const empty = { title: null, image: null, price: null, currency: null };
+  let hostname: string | undefined;
   try {
-    const { html, url } = await page(
-      productURL(raw),
-      AbortSignal.timeout(8000),
-    );
+    const source = productURL(raw);
+    hostname = source.hostname;
+    const { html, url } = await page(source, AbortSignal.timeout(8000));
     const { content, ambiguous, ...result } = extract(html, url);
     const { CF_ACCOUNT_ID, CF_AI_TOKEN } = process.env;
     if (
@@ -197,8 +220,20 @@ export async function product(raw: string) {
         console.warn("AI extraction unavailable");
       }
     }
+    if (result.price === null || !result.currency) {
+      console.warn("Price unavailable:", hostname, "no priced offer found");
+    }
     return result;
-  } catch {
+  } catch (error) {
+    if (hostname) {
+      const reason =
+        error instanceof PageError
+          ? `HTTP ${error.status ?? "unknown"} or non-HTML response`
+          : error instanceof Error && "code" in error
+            ? String(error.code)
+            : "request failed";
+      console.warn("Price unavailable:", hostname, reason);
+    }
     return empty;
   }
 }

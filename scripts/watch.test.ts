@@ -29,6 +29,14 @@ test("read structured offer and photo", () => {
   assert.equal(item.price, 49.95);
   assert.equal(item.currency, "EUR");
 });
+test("reads price and currency from a single Offer in HTML", () => {
+  const item = extract(
+    '<div itemprop="offers" itemtype="https://schema.org/Offer" itemscope><meta itemprop="priceCurrency" content="ILS"><span itemprop="price" content="239.90">₪239.90</span></div>',
+    new URL("https://example.com"),
+  );
+  assert.equal(item.price, 239.9);
+  assert.equal(item.currency, "ILS");
+});
 test("price alerts require comparable observations", () => {
   const item = { price: 15, currency: "ILS" };
   for (const price of [12, 18])

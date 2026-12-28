@@ -15,6 +15,8 @@ test("link-only save, manual override, edit and fallback", async () => {
   assert.equal(item.name, meta.title);
   assert.equal(item.price, meta.price);
   form.set("name", "My title");
+  form.set("imageUrl", "https://example.org/photo");
+  assert.equal((await itemDetails(form, true, read)).price, meta.price);
   assert.equal((await itemDetails(form, true, read)).name, "My title");
   form.set("name", "");
   assert.equal((await itemDetails(form, false, read)).name, meta.title);

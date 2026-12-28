@@ -37,9 +37,11 @@ export function compare(
   };
 }
 export async function check(item: Item, chatId: string | null, read = product) {
-  if (!item.sourceUrl || item.isPurchased) return false;
-  const next = compare(item, await read(item.sourceUrl));
-  if (!next) return false;
+  if (!item.sourceUrl || item.isPurchased) return "skipped";
+  const observed = await read(item.sourceUrl);
+  if (observed.price === null || !observed.currency) return "unavailable";
+  const next = compare(item, observed);
+  if (!next) return "currency_mismatch";
   const { price, currency, changed } = next;
   return prisma.$transaction(async (tx) => {
     const result = await tx.item.updateMany({
@@ -51,7 +53,7 @@ export async function check(item: Item, chatId: string | null, read = product) {
         previousPrice: changed ? item.price : undefined,
       },
     });
-    if (!result.count) return false;
+    if (!result.count) return "skipped" as const;
     if (chatId && changed)
       await tx.alert.create({
         data: {
@@ -60,6 +62,8 @@ export async function check(item: Item, chatId: string | null, read = product) {
           message: `${item.name}\n${currency} ${item.price} → ${price}\n${item.sourceUrl}`,
         },
       });
-    return changed || item.price === null;
+    return changed || item.price === null
+      ? ("updated" as const)
+      : ("unchanged" as const);
   });
 }

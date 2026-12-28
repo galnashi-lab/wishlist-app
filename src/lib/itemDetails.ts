@@ -12,9 +12,7 @@ export async function itemDetails(
   const image = field("imageUrl");
   if (!url && !typed) throw Error("Enter a product link or name");
   const meta =
-    url && (!typed || (create && !manualPrice && !image))
-      ? await read(url.href)
-      : null;
+    url && (!typed || (create && !manualPrice)) ? await read(url.href) : null;
   const price = manualPrice
     ? Number(manualPrice)
     : meta?.currency

@@ -22,6 +22,8 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [fetching, setFetching] = useState(false);
+  const [priceUnavailable, setPriceUnavailable] = useState(false);
+  const autoPrice = useRef(true);
   const [sourceUrl, setSourceUrl] = useState("");
   const [imageUrl, setImageUrl] = useState("");
   const [price, setPrice] = useState("");
@@ -43,13 +45,18 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
         const meta = await fetchUrlMetadata(sourceUrl);
         if (!active) return;
         if (meta.image) setImageUrl(meta.image);
-        if (meta.price && meta.currency) setPrice(String(meta.price));
-        if (meta.currency) setCurrency(meta.currency);
+        setPriceUnavailable(meta.price === null || !meta.currency);
+        if (meta.price !== null && meta.currency && autoPrice.current) {
+          setPrice(String(meta.price));
+          setCurrency(meta.currency);
+        }
         if (meta.title) {
           const title = meta.title;
           setName((current) => (current.trim() ? current : title));
           autoName.current = title;
         }
+      } catch {
+        if (active) setPriceUnavailable(true);
       } finally {
         if (active) setFetching(false);
       }
@@ -61,6 +68,8 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
   }, [sourceUrl, pending]);
 
   function reset() {
+    autoPrice.current = true;
+    setPriceUnavailable(false);
     setSourceUrl("");
     setImageUrl("");
     setPrice("");
@@ -111,6 +120,11 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
               value={sourceUrl}
               onChange={(e) => {
                 if (name === autoName.current) setName("");
+                if (autoPrice.current) {
+                  setPrice("");
+                  setCurrency("USD");
+                }
+                setPriceUnavailable(false);
                 setFetching(false);
                 setSourceUrl(e.target.value);
               }}
@@ -142,7 +156,10 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
               step="0.01"
               min="0"
               value={price}
-              onChange={(e) => setPrice(e.target.value)}
+              onChange={(e) => {
+                autoPrice.current = e.target.value === "";
+                setPrice(e.target.value);
+              }}
               className="flex-1"
             />
             <select
@@ -158,6 +175,12 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
               ))}
             </select>
           </div>
+
+          {priceUnavailable && !price && (
+            <p className="text-xs text-amber-800 sm:col-span-2" role="status">
+              Couldn’t read a price from this store. You can enter one manually.
+            </p>
+          )}
 
           <div className="sm:col-span-2">
             <Input

@@ -221,33 +221,43 @@ export async function refreshItemMeta(itemId: string, wishlistId: string) {
   const item = await prisma.item.findUnique({
     where: { id: itemId, wishlistId },
   });
-  if (!item?.sourceUrl) return { updated: false, reason: "no_url" };
+  if (!item?.sourceUrl) return { updated: false, status: "skipped" as const };
 
   const list = await prisma.wishlist.findUniqueOrThrow({
     where: { id: wishlistId },
   });
-  const updated = await check(item, list.chatId);
+  const status = await check(item, list.chatId);
   revalidatePath("/wishlist/" + wishlistId);
-  return { updated };
+  return { updated: status === "updated", status };
 }
 export async function refreshAllItems(wishlistId: string) {
   await access(wishlistId);
-
-  const items = await prisma.item.findMany({
-    where: { wishlistId, sourceUrl: { not: null } },
+  const list = await prisma.wishlist.findUniqueOrThrow({
+    where: { id: wishlistId },
+    select: {
+      chatId: true,
+      items: { where: { sourceUrl: { not: null }, isPurchased: false } },
+    },
   });
-
-  // Run in parallel with a concurrency cap of 5
-  const results = await Promise.allSettled(
-    items.map((item) => refreshItemMeta(item.id, wishlistId)),
-  );
-
-  const updated = results.filter(
-    (r) => r.status === "fulfilled" && r.value.updated,
-  ).length;
+  let updated = 0;
+  let unavailable = 0;
+  let currencyMismatches = 0;
+  for (let offset = 0; offset < list.items.length; offset += 5) {
+    const results = await Promise.allSettled(
+      list.items
+        .slice(offset, offset + 5)
+        .map((item) => check(item, list.chatId)),
+    );
+    for (const result of results) {
+      if (result.status === "rejected" || result.value === "unavailable")
+        unavailable++;
+      else if (result.value === "updated") updated++;
+      else if (result.value === "currency_mismatch") currencyMismatches++;
+    }
+  }
 
   revalidatePath(`/wishlist/${wishlistId}`);
-  return { total: items.length, updated };
+  return { total: list.items.length, updated, unavailable, currencyMismatches };
 }
 
 export async function deleteItem(itemId: string, wishlistId: string) {

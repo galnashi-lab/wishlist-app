@@ -174,7 +174,7 @@ function DraggableItem({
 }) {
   const [purchasing, setPurchasing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [refreshed, setRefreshed] = useState<boolean | null>(null);
+  const [refreshed, setRefreshed] = useState<Awaited<ReturnType<typeof refreshItemMeta>>["status"] | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const router = useRouter();
@@ -192,7 +192,7 @@ function DraggableItem({
     setRefreshed(null);
     const result = await refreshItemMeta(item.id, wishlistId);
     setRefreshing(false);
-    setRefreshed(result.updated);
+    setRefreshed(result.status);
     if (result.updated) router.refresh();
     setTimeout(() => setRefreshed(null), 2000);
   }
@@ -262,14 +262,14 @@ function DraggableItem({
               <button
                 onClick={handleRefresh}
                 disabled={refreshing}
-                title="Re-fetch price & image from source URL"
+                title={refreshed === "unavailable" ? "Price unavailable" : refreshed === "currency_mismatch" ? "Store returned a different currency" : "Refresh price"}
                 className={`shrink-0 text-xs px-2 py-1 rounded-full border transition-colors ${
-                  refreshed === true ? "border-green-300 text-green-600"
-                  : refreshed === false ? "border-gray-200 text-gray-300"
+                  refreshed === "updated" ? "border-green-300 text-green-600"
+                  : refreshed === "unchanged" ? "border-gray-200 text-gray-300"
                   : "border-gray-200 text-gray-400 hover:border-indigo-300 hover:text-indigo-500"
                 }`}
               >
-                {refreshing ? "⟳" : refreshed === true ? "✓" : refreshed === false ? "–" : "↻"}
+                {refreshing ? "⟳" : refreshed === "updated" ? "✓" : refreshed === "unchanged" ? "–" : refreshed === "unavailable" || refreshed === "currency_mismatch" ? "!" : "↻"}
               </button>
             )}
 
