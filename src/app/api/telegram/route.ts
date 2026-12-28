@@ -31,11 +31,24 @@ function wishlistScope(
   return ownerId ? { ownerId } : { telegramGroups: { some: { chatId } } };
 }
 
+async function wishlistCreator(
+  ownerId: string | null,
+  groupSenderId: string | null,
+) {
+  if (ownerId || !groupSenderId) return ownerId;
+  const personalChat = await prisma.telegramChat.findUnique({
+    where: { id: groupSenderId },
+    select: { ownerId: true },
+  });
+  return personalChat?.ownerId ?? null;
+}
+
 async function wishlistButtons(
   chatId: string,
   ownerId: string | null,
   draftId: string,
   page: number,
+  groupSenderId: string | null,
 ) {
   const wishlists = await prisma.wishlist.findMany({
     where: wishlistScope(chatId, ownerId),
@@ -61,7 +74,7 @@ async function wishlistButtons(
       callback_data: `page:${draftId}:${page + 1}`,
     });
   if (navigation.length) rows.push(navigation);
-  if (ownerId)
+  if (await wishlistCreator(ownerId, groupSenderId))
     rows.push([{ text: "+ New wishlist", callback_data: `new:${draftId}` }]);
   return { inline_keyboard: rows };
 }
@@ -149,6 +162,7 @@ type Callback = {
   message?: {
     chat: { id: number; type: string };
     message_id: number;
+    reply_to_message?: { message_id: number };
     is_topic_message?: boolean;
     message_thread_id?: number;
   };
@@ -205,22 +219,33 @@ async function chooseWishlist(callback: Callback) {
     return;
   }
 
+  const ownerId = draft.chat.ownerId;
   if (newDraftId) {
-    if (group) {
-      await answer("Choose a wishlist linked to this group.");
+    if (!(await wishlistCreator(ownerId, draft.groupSenderId))) {
+      await answer(
+        "Connect your Telegram account in WishRank to create a wishlist.",
+      );
       return;
     }
     await answer();
     const prompt = await send(
       chatId,
-      "Reply with a name for the new wishlist.",
+      group
+        ? "Reply with a name for the new wishlist to share with this group."
+        : "Reply with a name for the new wishlist.",
       {
         reply_markup: {
           force_reply: true,
+          selective: group && !!message.reply_to_message,
           input_field_placeholder: "Wishlist name",
         },
+        message_thread_id: message.is_topic_message
+          ? message.message_thread_id
+          : undefined,
         reply_parameters: {
-          message_id: message.message_id,
+          message_id: group
+            ? (message.reply_to_message?.message_id ?? message.message_id)
+            : message.message_id,
           allow_sending_without_reply: true,
         },
       },
@@ -232,7 +257,6 @@ async function chooseWishlist(callback: Callback) {
     return;
   }
 
-  const ownerId = draft.chat.ownerId;
   if (action === "page") {
     const page = Number(target);
     if (!Number.isSafeInteger(page) || page < 0 || page > 10000) {
@@ -242,7 +266,13 @@ async function chooseWishlist(callback: Callback) {
     await answer();
     await edit(
       choicePrompt,
-      await wishlistButtons(chatId, ownerId, draft.id, page),
+      await wishlistButtons(
+        chatId,
+        ownerId,
+        draft.id,
+        page,
+        draft.groupSenderId,
+      ),
     );
     return;
   }
@@ -255,7 +285,7 @@ async function chooseWishlist(callback: Callback) {
     await answer("That wishlist is unavailable.");
     await edit(
       choicePrompt,
-      await wishlistButtons(chatId, ownerId, draft.id, 0),
+      await wishlistButtons(chatId, ownerId, draft.id, 0, draft.groupSenderId),
     );
     return;
   }
@@ -296,6 +326,13 @@ async function saveDraft(
       });
       if (!link) return null;
     }
+    if (draft.groupSenderId && !existing) {
+      const creator = await tx.telegramChat.findUnique({
+        where: { id: draft.groupSenderId, ownerId: destination.ownerId },
+        select: { id: true },
+      });
+      if (!creator) return null;
+    }
     // Claim the original message and save its item together. Retries and rapid taps
     // cannot save the same message twice, even when different lists are selected.
     const claimed = await tx.telegramDraft.updateMany({
@@ -315,6 +352,11 @@ async function saveDraft(
           data: { ownerId: destination.ownerId, name: destination.name },
           select: { id: true, name: true },
         });
+    if (draft.groupSenderId && !existing) {
+      await tx.telegramGroupWishlist.create({
+        data: { chatId: draft.chatId, wishlistId: list.id },
+      });
+    }
     const last = existing
       ? await tx.item.findFirst({
           where: { wishlistId: list.id, category: "NICE_TO_HAVE" },
@@ -418,11 +460,18 @@ export async function POST(req: Request) {
     });
     return ok;
   }
-  if (group && (command?.[1] !== "add" || !senderId || message.from?.is_bot))
+  const promptId = message.reply_to_message?.message_id;
+  if (
+    group &&
+    (!senderId ||
+      message.from?.is_bot ||
+      (command?.[1] !== "add" && !Number.isSafeInteger(promptId)))
+  )
     return ok;
 
   const chat = await prisma.telegramChat.findUnique({ where: { id: chatId } });
   if (!chat) {
+    if (group && command?.[1] !== "add") return ok;
     await reply(
       group
         ? "A wishlist owner needs to link a list to this group from WishRank."
@@ -431,12 +480,11 @@ export async function POST(req: Request) {
     return ok;
   }
 
-  const promptId = message.reply_to_message?.message_id;
-  if (!group && chat.ownerId && Number.isSafeInteger(promptId)) {
+  if (Number.isSafeInteger(promptId)) {
     const draft = await prisma.telegramDraft.findUnique({
       where: { chatId_namePromptId: { chatId, namePromptId: promptId } },
     });
-    if (draft) {
+    if (draft && (!group || draft.groupSenderId === senderId)) {
       if (draft.savedAt) {
         await reply("This item has already been saved.");
       } else if (draft.expiresAt <= new Date()) {
@@ -446,8 +494,21 @@ export async function POST(req: Request) {
           "Reply to the name prompt with a wishlist name (1–191 characters).",
         );
       } else {
+        const creator = await wishlistCreator(
+          chat.ownerId,
+          draft.groupSenderId,
+        );
+        if (!creator) {
+          await reply(
+            "Connect your Telegram account in WishRank to create a wishlist.",
+            {
+              reply_markup: appButton("Open WishRank", "/dashboard"),
+            },
+          );
+          return ok;
+        }
         const confirmation = await saveDraft(draft, {
-          ownerId: chat.ownerId,
+          ownerId: creator,
           name: text,
           promptId,
         });
@@ -459,6 +520,8 @@ export async function POST(req: Request) {
       return ok;
     }
   }
+
+  if (group && command?.[1] !== "add") return ok;
 
   const raw = (group ? (command?.[3] ?? "") : text).match(
     /https:\/\/[^\s<>]+/i,
@@ -498,7 +561,13 @@ export async function POST(req: Request) {
   if (draft.chatId !== chatId || draft.savedAt || draft.expiresAt <= new Date())
     return ok;
 
-  const replyMarkup = await wishlistButtons(chatId, chat.ownerId, draft.id, 0);
+  const replyMarkup = await wishlistButtons(
+    chatId,
+    chat.ownerId,
+    draft.id,
+    0,
+    draft.groupSenderId,
+  );
   if (!replyMarkup.inline_keyboard.length) {
     await reply(
       "A wishlist owner needs to link a list to this group from WishRank.",
