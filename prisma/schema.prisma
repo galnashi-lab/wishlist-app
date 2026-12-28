@@ -57,17 +57,20 @@ model VerificationToken {
 }
 
 model Wishlist {
-  chatId    String?         @unique
-  pairing   String?         @unique
-  expires   DateTime?
-  id        String          @id @default(cuid())
-  name      String
-  ownerId   String
-  owner     User            @relation("OwnedWishlists", fields: [ownerId], references: [id], onDelete: Cascade)
-  items     Item[]
-  shares    WishlistShare[]
-  createdAt DateTime        @default(now())
-  updatedAt DateTime        @updatedAt
+  telegramGroups      TelegramGroupWishlist[]
+  groupPairing        String?                 @unique
+  groupPairingExpires DateTime?
+  chatId              String?                 @unique
+  pairing             String?                 @unique
+  expires             DateTime?
+  id                  String                  @id @default(cuid())
+  name                String
+  ownerId             String
+  owner               User                    @relation("OwnedWishlists", fields: [ownerId], references: [id], onDelete: Cascade)
+  items               Item[]
+  shares              WishlistShare[]
+  createdAt           DateTime                @default(now())
+  updatedAt           DateTime                @updatedAt
 }
 
 model WishlistShare {
@@ -118,13 +121,16 @@ model Alert {
 }
 
 model TelegramChat {
-  id      String          @id
-  ownerId String
-  owner   User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
-  drafts  TelegramDraft[]
+  id             String                  @id
+  ownerId        String?
+  owner          User?                   @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  groupTitle     String?
+  groupWishlists TelegramGroupWishlist[]
+  drafts         TelegramDraft[]
 }
 
 model TelegramDraft {
+  groupSenderId  String?
   id             String       @id @default(cuid())
   telegramUpdate String       @unique
   chatId         String
@@ -137,4 +143,13 @@ model TelegramDraft {
 
   @@unique([chatId, namePromptId])
   @@index([expiresAt])
+}
+
+model TelegramGroupWishlist {
+  chatId     String
+  chat       TelegramChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  wishlistId String
+  wishlist   Wishlist     @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+
+  @@id([chatId, wishlistId])
 }

@@ -1,8 +1,11 @@
 import { randomBytes } from "node:crypto";
 
-export function pairingLink(username: string) {
+export function pairingLink(username: string, group = false) {
   const token = randomBytes(24).toString("hex");
-  return { token, link: "https://t.me/" + username + "?start=" + token };
+  return {
+    token,
+    link: `https://t.me/${username}?${group ? "startgroup" : "start"}=${token}`,
+  };
 }
 
 let ready: { username: string; until: number } | undefined;

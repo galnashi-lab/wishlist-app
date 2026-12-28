@@ -48,6 +48,18 @@ export async function createWishlist(formData: FormData) {
   redirect(`/wishlist/${wishlist.id}`);
 }
 
+export async function renameWishlist(id: string, formData: FormData) {
+  const user = await requireAuth();
+  const name = String(formData.get("name") ?? "").trim();
+  if (!name || name.length > 191)
+    return "Enter a wishlist name of 1–191 characters.";
+  await prisma.wishlist.update({
+    where: { id, ownerId: user.id! },
+    data: { name },
+  });
+  revalidatePath("/dashboard");
+  revalidatePath("/wishlist/" + id);
+}
 export async function getWishlists() {
   const user = await requireAuth();
   const email = user.email ?? "";

@@ -1,3 +1,5 @@
+import RenameWishlistDialog from "@/components/RenameWishlistDialog";
+import TelegramGroups from "@/components/TelegramGroups";
 import Tracker from "@/components/Tracker";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
@@ -49,6 +51,14 @@ export default async function WishlistPage({
       select: { id: true },
     }));
 
+  const groups = isOwner
+    ? await prisma.telegramGroupWishlist.findMany({
+        where: { wishlistId: id },
+        select: { chat: { select: { id: true, groupTitle: true } } },
+        orderBy: { chat: { groupTitle: "asc" } },
+      })
+    : [];
+
   const items = wishlist.items.map(({ telegramUpdate: _, ...item }) => item);
   const grouped = {
     MUST_HAVE: items.filter((i) => i.category === "MUST_HAVE"),
@@ -69,6 +79,7 @@ export default async function WishlistPage({
             </Link>
             <span className="text-gray-300">|</span>
             <h1 className="text-xl font-bold text-gray-800">{wishlist.name}</h1>
+            {isOwner && <RenameWishlistDialog id={id} name={wishlist.name} />}
             <span className="text-sm text-gray-400">
               by {wishlist.owner.name}
             </span>
@@ -85,6 +96,16 @@ export default async function WishlistPage({
       </header>
 
       <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
+        {isOwner && (
+          <TelegramGroups
+            wishlistId={id}
+            linked={linked}
+            groups={groups.map(({ chat }) => ({
+              id: chat.id,
+              title: chat.groupTitle || "Telegram group",
+            }))}
+          />
+        )}
         <AddItemForm wishlistId={wishlist.id} />
         <Tracker items={items} owner={isOwner} linked={linked} id={id}>
           <WishlistBoard
