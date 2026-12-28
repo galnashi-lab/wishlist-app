@@ -56,14 +56,17 @@ model VerificationToken {
 }
 
 model Wishlist {
-  id        String           @id @default(cuid())
+  chatId    String?         @unique
+  pairing   String?         @unique
+  expires   DateTime?
+  id        String          @id @default(cuid())
   name      String
   ownerId   String
-  owner     User             @relation("OwnedWishlists", fields: [ownerId], references: [id], onDelete: Cascade)
+  owner     User            @relation("OwnedWishlists", fields: [ownerId], references: [id], onDelete: Cascade)
   items     Item[]
   shares    WishlistShare[]
-  createdAt DateTime         @default(now())
-  updatedAt DateTime         @updatedAt
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
 }
 
 model WishlistShare {
@@ -77,25 +80,38 @@ model WishlistShare {
 }
 
 model Item {
-  id            String   @id @default(cuid())
-  name          String
-  sourceUrl     String?  @db.Text
-  price         Float?
-  imageUrl      String?  @db.Text
-  category      Category @default(NICE_TO_HAVE)
-  rank          Int      @default(0)
-  currency      String?
-  isPurchased   Boolean  @default(false)
-  wishlistId    String
-  wishlist      Wishlist @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
-  purchasedById String?
-  purchasedBy   User?    @relation("PurchasedItems", fields: [purchasedById], references: [id])
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  telegramUpdate String?   @unique
+  previousPrice  Float?
+  checkedAt      DateTime?
+  alerts         Alert[]
+  id             String    @id @default(cuid())
+  name           String
+  sourceUrl      String?   @db.Text
+  price          Float?
+  imageUrl       String?   @db.Text
+  category       Category  @default(NICE_TO_HAVE)
+  rank           Int       @default(0)
+  currency       String?
+  isPurchased    Boolean   @default(false)
+  wishlistId     String
+  wishlist       Wishlist  @relation(fields: [wishlistId], references: [id], onDelete: Cascade)
+  purchasedById  String?
+  purchasedBy    User?     @relation("PurchasedItems", fields: [purchasedById], references: [id])
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
 }
 
 enum Category {
   MUST_HAVE
   NICE_TO_HAVE
   DREAM_ITEM
+}
+
+model Alert {
+  id        String   @id @default(cuid())
+  itemId    String
+  item      Item     @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  chatId    String
+  message   String   @db.Text
+  createdAt DateTime @default(now())
 }

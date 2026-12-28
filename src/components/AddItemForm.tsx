@@ -30,7 +30,7 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
       try {
         const meta = await fetchUrlMetadata(sourceUrl);
         if (meta.image) setImageUrl(meta.image);
-        if (meta.price) setPrice(String(meta.price));
+        if (meta.price && meta.currency) setPrice(String(meta.price));
         if (meta.currency) setCurrency(meta.currency);
         if (meta.title) setName(meta.title.slice(0, 100));
       } finally {
@@ -69,6 +69,7 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
           <div className="sm:col-span-2 relative">
             <Input
               name="sourceUrl"
+              pattern="https://.*" title="Use an HTTPS link"
               placeholder="Paste product URL to auto-fill details…"
               type="url"
               value={sourceUrl}
@@ -106,7 +107,7 @@ export default function AddItemForm({ wishlistId }: { wishlistId: string }) {
               onChange={(e) => setCurrency(e.target.value)}
               className="w-24 border border-gray-200 rounded-md px-2 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300"
             >
-              {CURRENCIES.map((c) => <option key={c} value={c}>{c}</option>)}
+              {Array.from(new Set([...CURRENCIES,currency])).map((c) => <option key={c} value={c}>{c}</option>)}
             </select>
           </div>
 

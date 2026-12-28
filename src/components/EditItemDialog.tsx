@@ -67,6 +67,7 @@ export default function EditItemDialog({
           />
           <Input
             name="sourceUrl"
+              pattern="https://.*" title="Use an HTTPS link"
             placeholder="Source URL"
             type="url"
             defaultValue={item.sourceUrl ?? ""}
@@ -88,7 +89,7 @@ export default function EditItemDialog({
               onChange={(e) => setCurrency(e.target.value)}
               className="w-24 border border-gray-200 rounded-md px-2 py-2 text-sm text-gray-700 focus:outline-none focus:ring-2 focus:ring-indigo-300"
             >
-              {CURRENCIES.map((c) => (
+              {Array.from(new Set([...CURRENCIES,currency])).map((c) => (
                 <option key={c} value={c}>{c}</option>
               ))}
             </select>
