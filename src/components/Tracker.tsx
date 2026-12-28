@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import type { Item } from "@prisma/client";
 import { connect } from "@/actions/connect";
 import EditItemDialog from "./EditItemDialog";
+import DeleteItemButton from "./DeleteItemButton";
 import { Send, ArrowUpRight, Pencil, Bookmark } from "lucide-react";
 export default function Tracker({
   id,
@@ -165,6 +166,7 @@ export default function Tracker({
               >
                 <Pencil size={16} />
               </button>
+              <DeleteItemButton item={i} wishlistId={id} />
             </div>
           ))}
         </div>

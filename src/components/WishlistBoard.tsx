@@ -8,10 +8,11 @@ import {
   Draggable,
   DropResult,
 } from "@hello-pangea/dnd";
-import { reorderItems, togglePurchased, refreshItemMeta, deleteItem, moveItemToCategory } from "@/actions/wishlist";
+import { reorderItems, togglePurchased, refreshItemMeta, moveItemToCategory } from "@/actions/wishlist";
 import { Category } from "@prisma/client";
 import Image from "next/image";
 import EditItemDialog from "@/components/EditItemDialog";
+import DeleteItemButton from "@/components/DeleteItemButton";
 
 function formatPrice(price: number, currency: string | null): string {
   try {
@@ -97,12 +98,6 @@ export default function WishlistBoard({
             label={categoryLabels[cat]}
             items={items[cat]}
             wishlistId={wishlistId}
-            onDelete={(itemId) => {
-              setItems((prev) => ({
-                ...prev,
-                [cat]: prev[cat].filter((i) => i.id !== itemId),
-              }));
-            }}
             onToggle={(itemId, purchased) => {
               setItems((prev) => ({
                 ...prev,
@@ -119,13 +114,12 @@ export default function WishlistBoard({
 }
 
 function CategoryColumn({
-  category, label, items, wishlistId, onDelete, onToggle,
+  category, label, items, wishlistId, onToggle,
 }: {
   category: Category;
   label: string;
   items: Item[];
   wishlistId: string;
-  onDelete: (itemId: string) => void;
   onToggle: (itemId: string, purchased: boolean) => void;
 }) {
   return (
@@ -151,7 +145,6 @@ function CategoryColumn({
                 item={item}
                 index={index}
                 wishlistId={wishlistId}
-                onDelete={onDelete}
                 onToggle={onToggle}
               />
             ))}
@@ -164,18 +157,16 @@ function CategoryColumn({
 }
 
 function DraggableItem({
-  item, index, wishlistId, onDelete, onToggle,
+  item, index, wishlistId, onToggle,
 }: {
   item: Item;
   index: number;
   wishlistId: string;
-  onDelete: (itemId: string) => void;
   onToggle: (itemId: string, purchased: boolean) => void;
 }) {
   const [purchasing, setPurchasing] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [refreshed, setRefreshed] = useState<Awaited<ReturnType<typeof refreshItemMeta>>["status"] | null>(null);
-  const [deleting, setDeleting] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const router = useRouter();
 
@@ -197,12 +188,6 @@ function DraggableItem({
     setTimeout(() => setRefreshed(null), 2000);
   }
 
-  async function handleDelete() {
-    if (!confirm(`Remove "${item.name}"?`)) return;
-    setDeleting(true);
-    onDelete(item.id);
-    await deleteItem(item.id, wishlistId);
-  }
 
   return (
     <>
@@ -281,15 +266,7 @@ function DraggableItem({
               ✏️
             </button>
 
-            {/* Delete */}
-            <button
-              onClick={handleDelete}
-              disabled={deleting}
-              title="Remove item"
-              className="shrink-0 text-xs px-2 py-1 rounded-full border border-gray-200 text-gray-400 hover:border-red-300 hover:text-red-500 transition-colors"
-            >
-              🗑
-            </button>
+            <DeleteItemButton item={item} wishlistId={wishlistId} />
 
             {/* Purchased toggle */}
             <button
