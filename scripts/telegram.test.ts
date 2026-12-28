@@ -17,6 +17,7 @@ test("discover bot, protect existing webhooks and verify registration", async (t
       if (method === "setWebhook") {
         const body = JSON.parse(String(init.body));
         assert.equal(body.secret_token, "secret");
+        assert.deepEqual(body.allowed_updates, ["message", "callback_query"]);
         url = body.url;
       }
       return Response.json({

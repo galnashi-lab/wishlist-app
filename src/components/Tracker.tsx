@@ -48,8 +48,8 @@ export default function Tracker({
             </strong>
             <p className="text-sm text-indigo-200">
               {linked
-                ? "Send a link to the bot. Get a message when the price changes."
-                : "Send product links and get daily price change alerts."}
+                ? "Send a link to the bot, then choose one of your wishlists."
+                : "Connect once to save links to any wishlist you own and get price alerts."}
             </p>
           </div>
           {!linked && link.startsWith("https") ? (
@@ -79,7 +79,7 @@ export default function Tracker({
               {busy
                 ? "Please wait…"
                 : linked
-                  ? "Disconnect"
+                  ? "Disconnect Telegram"
                   : "Connect Telegram"}
             </button>
           )}

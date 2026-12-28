@@ -8,17 +8,18 @@ datasource db {
 }
 
 model User {
-  id            String     @id @default(cuid())
+  id            String         @id @default(cuid())
   name          String?
-  email         String?    @unique
+  email         String?        @unique
   emailVerified DateTime?
   image         String?
   accounts      Account[]
   sessions      Session[]
-  wishlists     Wishlist[] @relation("OwnedWishlists")
-  purchases     Item[]     @relation("PurchasedItems")
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @updatedAt
+  wishlists     Wishlist[]     @relation("OwnedWishlists")
+  telegramChats TelegramChat[]
+  purchases     Item[]         @relation("PurchasedItems")
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
 }
 
 model Account {
@@ -114,4 +115,23 @@ model Alert {
   chatId    String
   message   String   @db.Text
   createdAt DateTime @default(now())
+}
+
+model TelegramChat {
+  id      String          @id
+  ownerId String
+  owner   User            @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  drafts  TelegramDraft[]
+}
+
+model TelegramDraft {
+  id             String       @id @default(cuid())
+  telegramUpdate String       @unique
+  chatId         String
+  chat           TelegramChat @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  sourceUrl      String       @db.Text
+  expiresAt      DateTime
+  savedAt        DateTime?
+
+  @@index([expiresAt])
 }

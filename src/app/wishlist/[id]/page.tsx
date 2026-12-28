@@ -42,6 +42,13 @@ export default async function WishlistPage({
   );
   if (!isOwner && !isShared) notFound();
 
+  const linked =
+    isOwner &&
+    !!(await prisma.telegramChat.findFirst({
+      where: { ownerId: wishlist.ownerId },
+      select: { id: true },
+    }));
+
   const items = wishlist.items.map(({ telegramUpdate: _, ...item }) => item);
   const grouped = {
     MUST_HAVE: items.filter((i) => i.category === "MUST_HAVE"),
@@ -79,12 +86,7 @@ export default async function WishlistPage({
 
       <main className="max-w-5xl mx-auto px-4 py-8 space-y-6">
         <AddItemForm wishlistId={wishlist.id} />
-        <Tracker
-          items={items}
-          owner={isOwner}
-          linked={!!wishlist.chatId}
-          id={id}
-        >
+        <Tracker items={items} owner={isOwner} linked={linked} id={id}>
           <WishlistBoard
             wishlistId={wishlist.id}
             grouped={grouped}

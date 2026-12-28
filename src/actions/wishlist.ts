@@ -226,7 +226,7 @@ export async function refreshItemMeta(itemId: string, wishlistId: string) {
   const list = await prisma.wishlist.findUniqueOrThrow({
     where: { id: wishlistId },
   });
-  const status = await check(item, list.chatId);
+  const status = await check(item, list.ownerId);
   revalidatePath("/wishlist/" + wishlistId);
   return { updated: status === "updated", status };
 }
@@ -235,7 +235,7 @@ export async function refreshAllItems(wishlistId: string) {
   const list = await prisma.wishlist.findUniqueOrThrow({
     where: { id: wishlistId },
     select: {
-      chatId: true,
+      ownerId: true,
       items: { where: { sourceUrl: { not: null }, isPurchased: false } },
     },
   });
@@ -246,7 +246,7 @@ export async function refreshAllItems(wishlistId: string) {
     const results = await Promise.allSettled(
       list.items
         .slice(offset, offset + 5)
-        .map((item) => check(item, list.chatId)),
+        .map((item) => check(item, list.ownerId)),
     );
     for (const result of results) {
       if (result.status === "rejected" || result.value === "unavailable")

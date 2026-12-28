@@ -1,24 +1,7 @@
 import { prisma } from "./prisma";
 import { product } from "./product";
 import type { Item } from "@prisma/client";
-export async function send(chat_id: string, text: string) {
-  const token = process.env.TELEGRAM_BOT_TOKEN?.trim();
-  if (!token) throw Error("Missing bot token");
-  const r = await fetch(
-    "https://api.telegram.org/bot" + token + "/sendMessage",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id,
-        text: text.slice(0, 4050),
-        link_preview_options: { is_disabled: true },
-      }),
-      signal: AbortSignal.timeout(8000),
-    },
-  );
-  if (!r.ok) throw Error("Telegram delivery failed");
-}
+export { send } from "./telegram";
 export function compare(
   item: Pick<Item, "price" | "currency">,
   next: Pick<Item, "price" | "currency">,
@@ -36,7 +19,7 @@ export function compare(
     changed: item.price !== null && next.price !== item.price,
   };
 }
-export async function check(item: Item, chatId: string | null, read = product) {
+export async function check(item: Item, ownerId: string, read = product) {
   if (!item.sourceUrl || item.isPurchased) return "skipped";
   const observed = await read(item.sourceUrl);
   if (observed.price === null || !observed.currency) return "unavailable";
@@ -54,14 +37,21 @@ export async function check(item: Item, chatId: string | null, read = product) {
       },
     });
     if (!result.count) return "skipped" as const;
-    if (chatId && changed)
-      await tx.alert.create({
-        data: {
-          chatId,
-          itemId: item.id,
-          message: `${item.name}\n${currency} ${item.price} → ${price}\n${item.sourceUrl}`,
-        },
+    if (changed) {
+      const chats = await tx.telegramChat.findMany({
+        where: { ownerId },
+        select: { id: true },
       });
+      if (chats.length) {
+        await tx.alert.createMany({
+          data: chats.map(({ id }) => ({
+            chatId: id,
+            itemId: item.id,
+            message: `${item.name}\n${currency} ${item.price} → ${price}\n${item.sourceUrl}`,
+          })),
+        });
+      }
+    }
     return changed || item.price === null
       ? ("updated" as const)
       : ("unchanged" as const);
