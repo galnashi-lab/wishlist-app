@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import Google from "next-auth/providers/google";
+import { loginDestination } from "./loginDestination";
 
 // Lightweight config for Edge-compatible proxy (no Prisma)
 export const authConfig: NextAuthConfig = {
@@ -15,10 +16,19 @@ export const authConfig: NextAuthConfig = {
       const isLoginPage = nextUrl.pathname === "/login";
 
       if (!isLoggedIn && !isLoginPage) {
-        return Response.redirect(new URL("/login", nextUrl));
+        const login = new URL("/login", nextUrl);
+        const destination = loginDestination(nextUrl.pathname);
+        if (destination !== "/dashboard")
+          login.searchParams.set("returnTo", destination);
+        return Response.redirect(login);
       }
       if (isLoggedIn && isLoginPage) {
-        return Response.redirect(new URL("/dashboard", nextUrl));
+        return Response.redirect(
+          new URL(
+            loginDestination(nextUrl.searchParams.get("returnTo") ?? undefined),
+            nextUrl,
+          ),
+        );
       }
       return true;
     },

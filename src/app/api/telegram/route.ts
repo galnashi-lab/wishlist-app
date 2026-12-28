@@ -7,6 +7,23 @@ import { ensureTelegram, send, telegramRequest } from "@/lib/telegram";
 const pageSize = 12;
 const choicePrompt = "Which wishlist should I add this item to?";
 
+type InlineKeyboard = {
+  inline_keyboard: (
+    { text: string; callback_data: string } | { text: string; url: string }
+  )[][];
+};
+
+function appButton(text: string, path: string): InlineKeyboard {
+  const origin = process.env.APP_URL;
+  const url = origin ? URL.parse(path, origin) : null;
+  return {
+    inline_keyboard:
+      url?.protocol === "https:" && !url.username && !url.password
+        ? [[{ text, url: url.href }]]
+        : [],
+  };
+}
+
 function wishlistScope(
   chatId: string,
   ownerId: string | null,
@@ -160,15 +177,13 @@ async function chooseWishlist(callback: Callback) {
     }).catch(() => undefined);
   const edit = (
     text: string,
-    inlineKeyboard = { inline_keyboard: [] } as Awaited<
-      ReturnType<typeof wishlistButtons>
-    >,
+    keyboard: InlineKeyboard = { inline_keyboard: [] },
   ) =>
     telegramRequest("editMessageText", {
       chat_id: chatId,
       message_id: message.message_id,
       text,
-      reply_markup: inlineKeyboard,
+      reply_markup: keyboard,
       link_preview_options: { is_disabled: true },
     });
   const draft = await prisma.telegramDraft.findUnique({
@@ -248,8 +263,9 @@ async function chooseWishlist(callback: Callback) {
 
   const confirmation = await saveDraft(draft, { list });
   if (confirmation)
-    await edit(confirmation).catch(() =>
-      send(chatId, confirmation, {
+    await edit(confirmation.text, confirmation.replyMarkup).catch(() =>
+      send(chatId, confirmation.text, {
+        reply_markup: confirmation.replyMarkup,
         message_thread_id: message.is_topic_message
           ? message.message_thread_id
           : undefined,
@@ -322,13 +338,19 @@ async function saveDraft(
     return list;
   });
   if (!savedList) return null;
-  return [
-    `Saved to ${savedList.name}`,
-    name,
-    price === null
-      ? "Price unavailable. You can edit it in WishRank."
-      : `${meta.currency} ${price}`,
-  ].join("\n");
+  return {
+    text: [
+      `Saved to ${savedList.name}`,
+      name,
+      price === null
+        ? "Price unavailable. You can edit it in WishRank."
+        : `${meta.currency} ${price}`,
+    ].join("\n"),
+    replyMarkup: appButton(
+      "Open wishlist",
+      `/wishlist/${encodeURIComponent(savedList.id)}`,
+    ),
+  };
 }
 
 export async function POST(req: Request) {
@@ -374,7 +396,26 @@ export async function POST(req: Request) {
           token,
         )
       : await pairChat(chatId, token);
-    await reply(pairingResult);
+    await reply(pairingResult, {
+      reply_markup: appButton("Open WishRank", "/dashboard"),
+    });
+    return ok;
+  }
+  if (command?.[1] === "start") {
+    const chat = await prisma.telegramChat.findUnique({
+      where: { id: chatId },
+      select: { id: true },
+    });
+    const help = chat
+      ? group
+        ? "Send /add followed by a product link to choose a wishlist."
+        : "Send a product link to choose a wishlist."
+      : group
+        ? "A wishlist owner needs to link a list to this group from WishRank."
+        : "Open any wishlist you own in WishRank and select Connect Telegram.";
+    await reply(help, {
+      reply_markup: appButton("Open WishRank", "/dashboard"),
+    });
     return ok;
   }
   if (group && (command?.[1] !== "add" || !senderId || message.from?.is_bot))
@@ -410,7 +451,10 @@ export async function POST(req: Request) {
           name: text,
           promptId,
         });
-        if (confirmation) await reply(confirmation);
+        if (confirmation)
+          await reply(confirmation.text, {
+            reply_markup: confirmation.replyMarkup,
+          });
       }
       return ok;
     }
