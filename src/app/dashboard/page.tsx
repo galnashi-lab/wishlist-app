@@ -1,5 +1,6 @@
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { wishlistAccessScope } from "@/lib/wishlistAccess";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
@@ -11,16 +12,16 @@ export default async function DashboardPage() {
   const session = await auth();
   if (!session?.user?.id) redirect("/login");
 
-  const email = session.user.email?.toLowerCase() ?? "";
+  const { id, email } = session.user;
 
   const [owned, shared] = await Promise.all([
     prisma.wishlist.findMany({
-      where: { ownerId: session.user.id },
+      where: { ownerId: id },
       include: { _count: { select: { items: true } } },
       orderBy: { createdAt: "desc" },
     }),
     prisma.wishlist.findMany({
-      where: { shares: { some: { email } } },
+      where: { ownerId: { not: id }, ...wishlistAccessScope({ id, email }) },
       include: {
         _count: { select: { items: true } },
         owner: { select: { name: true } },

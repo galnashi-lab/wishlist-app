@@ -3,6 +3,7 @@ import TelegramGroups from "@/components/TelegramGroups";
 import Tracker from "@/components/Tracker";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
+import { wishlistAccessScope } from "@/lib/wishlistAccess";
 import { redirect, notFound } from "next/navigation";
 import Link from "next/link";
 import AddItemForm from "@/components/AddItemForm";
@@ -27,7 +28,13 @@ export default async function WishlistPage({
   if (!session?.user?.id) redirect("/login");
 
   const wishlist = await prisma.wishlist.findUnique({
-    where: { id },
+    where: {
+      id,
+      ...wishlistAccessScope({
+        id: session.user.id,
+        email: session.user.email,
+      }),
+    },
     include: {
       items: { orderBy: { rank: "asc" } },
       owner: { select: { name: true } },
@@ -37,12 +44,7 @@ export default async function WishlistPage({
 
   if (!wishlist) notFound();
 
-  // Access control: owner or invited email
   const isOwner = wishlist.ownerId === session.user.id;
-  const isShared = wishlist.shares.some(
-    (s) => s.email === session.user?.email?.toLowerCase(),
-  );
-  if (!isOwner && !isShared) notFound();
 
   const linked =
     isOwner &&

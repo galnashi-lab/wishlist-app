@@ -7,6 +7,7 @@ import { redirect } from "next/navigation";
 import { itemDetails } from "@/lib/itemDetails";
 import { product } from "@/lib/product";
 import { check } from "@/lib/watch";
+import { wishlistAccessScope } from "@/lib/wishlistAccess";
 import { Category } from "@prisma/client";
 
 async function requireAuth() {
@@ -62,7 +63,6 @@ export async function renameWishlist(id: string, formData: FormData) {
 }
 export async function getWishlists() {
   const user = await requireAuth();
-  const email = user.email ?? "";
 
   const [owned, shared] = await Promise.all([
     prisma.wishlist.findMany({
@@ -78,7 +78,10 @@ export async function getWishlists() {
       orderBy: { createdAt: "desc" },
     }),
     prisma.wishlist.findMany({
-      where: { shares: { some: { email } } },
+      where: {
+        ownerId: { not: user.id! },
+        ...wishlistAccessScope({ id: user.id!, email: user.email }),
+      },
       select: {
         id: true,
         name: true,
@@ -152,14 +155,16 @@ export async function canAccessWishlist(wishlistId: string): Promise<boolean> {
   const session = await auth();
   if (!session?.user?.id) return false;
   const wishlist = await prisma.wishlist.findUnique({
-    where: { id: wishlistId },
-    include: { shares: true },
+    where: {
+      id: wishlistId,
+      ...wishlistAccessScope({
+        id: session.user.id,
+        email: session.user.email,
+      }),
+    },
+    select: { id: true },
   });
-  if (!wishlist) return false;
-  if (wishlist.ownerId === session.user.id) return true;
-  return wishlist.shares.some(
-    (s) => s.email === session.user?.email?.toLowerCase(),
-  );
+  return !!wishlist;
 }
 
 // ─── URL Metadata Fetching ────────────────────────────────────────────────────

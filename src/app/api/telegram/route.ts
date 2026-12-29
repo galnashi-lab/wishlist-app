@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import type { Prisma, TelegramDraft } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { product, productURL } from "@/lib/product";
+import { wishlistAccessScope } from "@/lib/wishlistAccess";
 import { ensureTelegram, send, telegramRequest } from "@/lib/telegram";
 
 const pageSize = 12;
@@ -27,8 +28,14 @@ function appButton(text: string, path: string): InlineKeyboard {
 function wishlistScope(
   chatId: string,
   ownerId: string | null,
+  ownerEmail: string | null,
 ): Prisma.WishlistWhereInput {
-  return ownerId ? { ownerId } : { telegramGroups: { some: { chatId } } };
+  return ownerId
+    ? wishlistAccessScope(
+        { id: ownerId, email: ownerEmail },
+        { includeInvitations: false },
+      )
+    : { telegramGroups: { some: { chatId } } };
 }
 
 async function wishlistCreator(
@@ -46,12 +53,13 @@ async function wishlistCreator(
 async function wishlistButtons(
   chatId: string,
   ownerId: string | null,
+  ownerEmail: string | null,
   draftId: string,
   page: number,
   groupSenderId: string | null,
 ) {
   const wishlists = await prisma.wishlist.findMany({
-    where: wishlistScope(chatId, ownerId),
+    where: wishlistScope(chatId, ownerId, ownerEmail),
     select: { id: true, name: true },
     orderBy: [{ name: "asc" }, { id: "asc" }],
     skip: page * pageSize,
@@ -202,7 +210,9 @@ async function chooseWishlist(callback: Callback) {
     });
   const draft = await prisma.telegramDraft.findUnique({
     where: { id: draftId, chatId },
-    include: { chat: { select: { ownerId: true } } },
+    include: {
+      chat: { select: { ownerId: true, owner: { select: { email: true } } } },
+    },
   });
   if (group && draft && draft.groupSenderId !== String(callback.from.id)) {
     await answer(
@@ -220,6 +230,7 @@ async function chooseWishlist(callback: Callback) {
   }
 
   const ownerId = draft.chat.ownerId;
+  const ownerEmail = draft.chat.owner?.email ?? null;
   if (newDraftId) {
     if (!(await wishlistCreator(ownerId, draft.groupSenderId))) {
       await answer(
@@ -269,6 +280,7 @@ async function chooseWishlist(callback: Callback) {
       await wishlistButtons(
         chatId,
         ownerId,
+        ownerEmail,
         draft.id,
         page,
         draft.groupSenderId,
@@ -278,14 +290,21 @@ async function chooseWishlist(callback: Callback) {
   }
 
   const list = await prisma.wishlist.findFirst({
-    where: { id: target, ...wishlistScope(chatId, ownerId) },
+    where: { id: target, ...wishlistScope(chatId, ownerId, ownerEmail) },
     select: { id: true, name: true },
   });
   if (!list) {
     await answer("That wishlist is unavailable.");
     await edit(
       choicePrompt,
-      await wishlistButtons(chatId, ownerId, draft.id, 0, draft.groupSenderId),
+      await wishlistButtons(
+        chatId,
+        ownerId,
+        ownerEmail,
+        draft.id,
+        0,
+        draft.groupSenderId,
+      ),
     );
     return;
   }
@@ -469,7 +488,10 @@ export async function POST(req: Request) {
   )
     return ok;
 
-  const chat = await prisma.telegramChat.findUnique({ where: { id: chatId } });
+  const chat = await prisma.telegramChat.findUnique({
+    where: { id: chatId },
+    include: { owner: { select: { email: true } } },
+  });
   if (!chat) {
     if (group && command?.[1] !== "add") return ok;
     await reply(
@@ -564,6 +586,7 @@ export async function POST(req: Request) {
   const replyMarkup = await wishlistButtons(
     chatId,
     chat.ownerId,
+    chat.owner?.email ?? null,
     draft.id,
     0,
     draft.groupSenderId,
